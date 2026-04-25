@@ -1,0 +1,60 @@
+import { prisma } from '@dc/db';
+import { notFound } from 'next/navigation';
+import { DebriefView } from './DebriefView';
+import type { DQScores } from '@dc/shared';
+
+export default async function DebriefPage({
+  params,
+}: {
+  params: { sessionId: string };
+}) {
+  const session = await prisma.session.findUnique({
+    where: { id: params.sessionId },
+    include: {
+      persona: true,
+      messages: {
+        orderBy: [{ turnNumber: 'asc' }, { createdAt: 'asc' }],
+      },
+      messageScores: { orderBy: { createdAt: 'asc' } },
+      sessionScore: true,
+    },
+  });
+
+  if (!session || !session.persona) notFound();
+
+  const coachTurns = session.messages
+    .filter((m) => m.sender === 'COACH')
+    .map((m) => ({ id: m.id, content: m.content, turnNumber: m.turnNumber }));
+
+  const perTurnScores: DQScores[] = session.messageScores.map((s) => ({
+    frame: s.frameBlended,
+    alternatives: s.alternativesBlended,
+    information: s.informationBlended,
+    values: s.valuesBlended,
+    reasoning: s.reasoningBlended,
+    commitment: s.commitmentBlended,
+  }));
+
+  const finalScores: DQScores | null = session.sessionScore
+    ? {
+        frame: session.sessionScore.frame,
+        alternatives: session.sessionScore.alternatives,
+        information: session.sessionScore.information,
+        values: session.sessionScore.values,
+        reasoning: session.sessionScore.reasoning,
+        commitment: session.sessionScore.commitment,
+      }
+    : null;
+
+  return (
+    <DebriefView
+      sessionId={session.id}
+      personaName={session.persona.name}
+      personaAvatar={session.persona.avatar}
+      personaBackground={session.persona.background}
+      coachTurns={coachTurns}
+      perTurnScores={perTurnScores}
+      finalScores={finalScores}
+    />
+  );
+}

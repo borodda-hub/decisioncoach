@@ -1,0 +1,216 @@
+// DecisionCoach data model — Sprint 1
+//
+// Scope:
+//   - users, sessions, messages, message_scores, session_scores, debriefs, personas, cohorts
+// Deferred to Sprint 2:
+//   - organizations, enrollments, scenarios (separate from personas), scenario_versions
+// Deferred to Phase 5:
+//   - human_ratings, exports (audit table), calibration_reports
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────
+
+enum UserRole {
+  LEARNER
+  INSTRUCTOR
+  ADMIN
+}
+
+enum SessionMode {
+  PRACTICE    // coaching a persona
+  EXPERT      // being coached by the AI on a real decision
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  ABANDONED
+}
+
+enum MessageSender {
+  COACH       // the user
+  PERSONA     // the AI persona in practice mode
+  EXPERT      // the AI coach in expert mode
+}
+
+// ─── Core tables ─────────────────────────────────────────────────────
+
+model User {
+  id             String     @id @default(cuid())
+  email          String     @unique
+  name           String
+  role           UserRole   @default(LEARNER)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  sessions       Session[]
+  instructorCohorts Cohort[] @relation("CohortInstructor")
+  cohort         Cohort?    @relation("CohortLearners", fields: [cohortId], references: [id])
+  cohortId       String?
+
+  @@index([cohortId])
+  @@map("users")
+}
+
+model Cohort {
+  id           String    @id @default(cuid())
+  name         String
+  joinCode     String    @unique
+  instructor   User      @relation("CohortInstructor", fields: [instructorId], references: [id])
+  instructorId String
+  learners     User[]    @relation("CohortLearners")
+  sessions     Session[]
+  createdAt    DateTime  @default(now())
+  archivedAt   DateTime?
+
+  @@index([instructorId])
+  @@map("cohorts")
+}
+
+model Persona {
+  id              String    @id @default(cuid())
+  slug            String    @unique  // "jamie", "andres", etc.
+  name            String
+  age             Int
+  role            String
+  scenario        String
+  difficulty      String                   // "Introductory" | "Intermediate" | "Advanced"
+  avatar          String                   // emoji
+  color           String                   // hex
+  background      String                   // css gradient
+  turns           Int       @default(10)
+  biography       String    @db.Text       // used to build the persona prompt
+  openingMessage  String    @db.Text       // prompt seed for first AI turn
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions        Session[]
+
+  @@map("personas")
+}
+
+model Session {
+  id                    String         @id @default(cuid())
+  user                  User           @relation(fields: [userId], references: [id])
+  userId                String
+  cohort                Cohort?        @relation(fields: [cohortId], references: [id])
+  cohortId              String?
+  persona               Persona?       @relation(fields: [personaId], references: [id])
+  personaId             String?
+  mode                  SessionMode    @default(PRACTICE)
+  status                SessionStatus  @default(ACTIVE)
+
+  // prompt/model metadata — written once at session start
+  modelName             String
+  personaPromptVersion  String
+  scoringPromptVersion  String
+
+  startedAt             DateTime       @default(now())
+  completedAt           DateTime?
+
+  messages              Message[]
+  messageScores         MessageScore[]
+  sessionScore          SessionScore?
+  debrief               Debrief?
+
+  @@index([userId])
+  @@index([cohortId])
+  @@index([personaId])
+  @@index([status])
+  @@map("sessions")
+}
+
+model Message {
+  id          String        @id @default(cuid())
+  session     Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   String
+  sender      MessageSender
+  content     String        @db.Text
+  turnNumber  Int
+  createdAt   DateTime      @default(now())
+
+  score       MessageScore?
+
+  @@index([sessionId, turnNumber])
+  @@map("messages")
+}
+
+// Scores are per coach-turn only. Persona turns don't get scored.
+model MessageScore {
+  id                   String   @id @default(cuid())
+  message              Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId            String   @unique
+  session              Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId            String
+
+  // raw per-dimension scores returned by the scoring prompt (0.0 – 1.0)
+  frame                Float
+  alternatives         Float
+  information          Float
+  values               Float
+  reasoning            Float
+  commitment           Float
+
+  // blended running scores after 60/40 weighting with previous turn
+  frameBlended         Float
+  alternativesBlended  Float
+  informationBlended   Float
+  valuesBlended        Float
+  reasoningBlended     Float
+  commitmentBlended    Float
+
+  rationale            String?  @db.Text
+
+  scoringPromptVersion String
+  modelName            String
+  createdAt            DateTime @default(now())
+
+  @@index([sessionId])
+  @@map("message_scores")
+}
+
+// One row per session, written at completion. Denormalizes the final blended scores.
+model SessionScore {
+  id            String   @id @default(cuid())
+  session       Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId     String   @unique
+
+  frame         Float
+  alternatives  Float
+  information   Float
+  values        Float
+  reasoning     Float
+  commitment    Float
+  overall       Float    // mean of the six
+
+  createdAt     DateTime @default(now())
+
+  @@map("session_scores")
+}
+
+model Debrief {
+  id                   String   @id @default(cuid())
+  session              Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId            String   @unique
+
+  // JSON blobs — structure validated by zod schemas in packages/ai/src/schemas.ts
+  strengths            Json     // string[]
+  growthAreas          Json     // string[]
+  keyInsight           String   @db.Text
+  turnAnalysis         Json     // Array<{turnNum, effective, improve, alternative, elements}>
+
+  debriefPromptVersion String
+  modelName            String
+  createdAt            DateTime @default(now())
+
+  @@map("debriefs")
+}
