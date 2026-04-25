@@ -51,6 +51,8 @@ model User {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
+  consentedAt    DateTime?
+
   sessions       Session[]
   instructorCohorts Cohort[] @relation("CohortInstructor")
   cohort         Cohort?    @relation("CohortLearners", fields: [cohortId], references: [id])
@@ -116,6 +118,7 @@ model Session {
 
   startedAt             DateTime       @default(now())
   completedAt           DateTime?
+  deletedAt             DateTime?
 
   messages              Message[]
   messageScores         MessageScore[]
@@ -126,6 +129,7 @@ model Session {
   @@index([cohortId])
   @@index([personaId])
   @@index([status])
+  @@index([deletedAt])
   @@map("sessions")
 }
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@dc/db';
 import { DQ_KEYS, overallScore, type DQScores } from '@dc/shared';
 
@@ -13,6 +14,9 @@ export async function GET(
   { params }: { params: { cohortId: string } },
 ) {
   try {
+    const { userId } = auth();
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const cohort = await prisma.cohort.findUnique({
       where: { id: params.cohortId },
       include: {

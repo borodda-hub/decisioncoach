@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Download, User } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, Download, FileText, User } from 'lucide-react';
 import {
   DQ,
   type DQKey,
@@ -13,6 +14,14 @@ import { DQRadar } from '@/components/dq/DQRadar';
 import { HBar } from '@/components/dq/HBar';
 import { LoadingDots } from '@/components/chat/Bubble';
 import { apiFetch } from '@/lib/api';
+
+interface LearnerSession {
+  id: string;
+  startedAt: string;
+  completedAt: string | null;
+  persona: { name: string; avatar: string; background: string } | null;
+  overall: number | null;
+}
 
 interface Analytics {
   cohort: { id: string; name: string };
@@ -40,6 +49,8 @@ export function CohortView({ cohortId }: { cohortId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sessionMap, setSessionMap] = useState<Record<string, LearnerSession[]>>({});
+  const [sessionsLoading, setSessionsLoading] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -291,12 +302,25 @@ export function CohortView({ cohortId }: { cohortId: string }) {
           )}
           {learners.map((learner) => {
             const isSelected = selectedId === learner.id;
+            async function toggleLearner() {
+              if (isSelected) { setSelectedId(null); return; }
+              setSelectedId(learner.id);
+              if (!sessionMap[learner.id]) {
+                setSessionsLoading(learner.id);
+                try {
+                  const d = await apiFetch<{ sessions: LearnerSession[] }>(
+                    `/api/cohorts/${cohortId}/learners/${learner.id}/sessions`,
+                  );
+                  setSessionMap((prev) => ({ ...prev, [learner.id]: d.sessions }));
+                } finally {
+                  setSessionsLoading(null);
+                }
+              }
+            }
             return (
               <div key={learner.id}>
                 <button
-                  onClick={() =>
-                    setSelectedId(isSelected ? null : learner.id)
-                  }
+                  onClick={() => void toggleLearner()}
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr',
@@ -387,17 +411,11 @@ export function CohortView({ cohortId }: { cohortId: string }) {
                         display: 'grid',
                         gridTemplateColumns: '1fr 1fr',
                         gap: 20,
+                        marginBottom: 20,
                       }}
                     >
                       <div>
-                        <div
-                          style={{
-                            fontSize: 13,
-                            fontWeight: 600,
-                            color: '#0F172A',
-                            marginBottom: 12,
-                          }}
-                        >
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', marginBottom: 12 }}>
                           DQ Element Scores
                         </div>
                         {DQ.map((el) => (
@@ -409,16 +427,98 @@ export function CohortView({ cohortId }: { cohortId: string }) {
                           />
                         ))}
                       </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                        }}
-                      >
+                      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                         <DQRadar scores={learner.scores} size={180} />
                       </div>
                     </div>
+
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', marginBottom: 10 }}>
+                      Sessions
+                    </div>
+                    {sessionsLoading === learner.id ? (
+                      <LoadingDots />
+                    ) : (sessionMap[learner.id] ?? []).length === 0 ? (
+                      <p style={{ fontSize: 13, color: '#64748B' }}>No completed sessions.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {(sessionMap[learner.id] ?? []).map((s) => (
+                          <div
+                            key={s.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '10px 14px',
+                              borderRadius: 8,
+                              background: 'white',
+                              border: '1px solid #E2E8F0',
+                              gap: 12,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              {s.persona && (
+                                <div
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 6,
+                                    background: s.persona.background,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: 14,
+                                  }}
+                                >
+                                  {s.persona.avatar}
+                                </div>
+                              )}
+                              <div>
+                                <div style={{ fontSize: 13, fontWeight: 500, color: '#0F172A' }}>
+                                  {s.persona?.name ?? 'Unknown persona'}
+                                </div>
+                                <div style={{ fontSize: 11, color: '#64748B' }}>
+                                  {formatRelative(s.startedAt)}
+                                </div>
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              {s.overall !== null && (
+                                <span
+                                  style={{
+                                    fontSize: 13,
+                                    fontWeight: 700,
+                                    color: scoreColor(s.overall),
+                                    background: scoreBg(s.overall),
+                                    padding: '3px 8px',
+                                    borderRadius: 6,
+                                  }}
+                                >
+                                  DQ {s.overall.toFixed(2)}
+                                </span>
+                              )}
+                              <Link
+                                href={`/debrief/${s.id}`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '5px 12px',
+                                  borderRadius: 6,
+                                  border: 'none',
+                                  background: '#FF6B4A',
+                                  color: 'white',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  textDecoration: 'none',
+                                }}
+                              >
+                                <FileText size={11} /> Debrief
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm dev *)",
+      "Bash(pnpm --filter web exec tsc --noEmit)",
+      "Bash(pnpm prisma *)",
+      "Bash(pkill -f \"next dev\")",
+      "Bash(pnpm *)"
+    ]
+  }
+}

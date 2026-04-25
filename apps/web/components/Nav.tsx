@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { BookOpen, Compass, Menu, Sparkles, Target, Users, X } from 'lucide-react';
+import { BookOpen, Compass, Menu, Sparkles, Target, TrendingUp, Users, X } from 'lucide-react';
+import { SignInButton, UserButton, useAuth } from '@clerk/nextjs';
 
 interface NavItem {
   label: string;
@@ -27,9 +28,15 @@ const items: NavItem[] = [
   },
   {
     label: 'Cohort',
-    href: '/cohort/demo',
+    href: '/cohort',
     icon: <Users size={16} />,
     match: (p) => p.startsWith('/cohort'),
+  },
+  {
+    label: 'Progress',
+    href: '/dashboard',
+    icon: <TrendingUp size={16} />,
+    match: (p) => p.startsWith('/dashboard'),
   },
   {
     label: 'About DQ',
@@ -42,6 +49,7 @@ const items: NavItem[] = [
 export function Nav() {
   const pathname = usePathname() ?? '/';
   const [open, setOpen] = useState(false);
+  const { isSignedIn } = useAuth();
 
   return (
     <nav
@@ -125,6 +133,28 @@ export function Nav() {
               </Link>
             );
           })}
+          <div style={{ marginLeft: 8 }}>
+            {isSignedIn ? (
+              <UserButton afterSignOutUrl="/" />
+            ) : (
+              <SignInButton mode="modal">
+                <button
+                  style={{
+                    padding: '8px 18px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'transparent',
+                    color: 'rgba(255,255,255,0.85)',
+                    fontSize: 14,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Sign in
+                </button>
+              </SignInButton>
+            )}
+          </div>
         </div>
 
         <button

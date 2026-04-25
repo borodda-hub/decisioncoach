@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Send,
 } from 'lucide-react';
-import { DQ, overallScore, scoreBg, scoreColor, type DQScores } from '@dc/shared';
+import { DQ, overallScore, scoreBg, scoreColor, getWeakestElement, type DQScores } from '@dc/shared';
 import { DQRadar } from '@/components/dq/DQRadar';
 import { HBar } from '@/components/dq/HBar';
 import { Bubble, LoadingDots, type ChatMessage } from '@/components/chat/Bubble';
@@ -63,11 +63,25 @@ export function CoachingSession({
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(initialDone);
   const [error, setError] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
+
+  async function tryAgain() {
+    setRestarting(true);
+    try {
+      const data = await apiFetch<{ sessionId: string }>('/api/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ personaSlug: persona.slug, mode: 'PRACTICE' }),
+      });
+      router.push(`/practice/${data.sessionId}`);
+    } catch {
+      setRestarting(false);
+    }
+  }
 
   async function send() {
     const content = input.trim();
@@ -270,13 +284,36 @@ export function CoachingSession({
                 style={{
                   fontSize: 14,
                   color: '#64748B',
-                  marginBottom: 16,
+                  marginBottom: 12,
                   lineHeight: 1.5,
                 }}
               >
                 You coached {persona.name} through {turn} turns. Final DQ:{' '}
                 {avg.toFixed(2)}/1.0
               </p>
+              {scores && (() => {
+                const weakKey = getWeakestElement(scores);
+                const dim = DQ.find((d) => d.key === weakKey)!;
+                return (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 12px',
+                      borderRadius: 8,
+                      background: dim.color + '15',
+                      border: `1px solid ${dim.color}30`,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: dim.color,
+                      marginBottom: 16,
+                    }}
+                  >
+                    {dim.icon} Focus next: {dim.label}
+                  </div>
+                );
+              })()}
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <Link
                   href={`/debrief/${sessionId}`}
@@ -295,13 +332,15 @@ export function CoachingSession({
                 >
                   <FileText size={14} /> View Debrief
                 </Link>
-                <Link
-                  href="/practice"
+                <button
+                  onClick={() => void tryAgain()}
+                  disabled={restarting}
                   style={{
                     padding: '10px 20px',
                     borderRadius: 8,
-                    textDecoration: 'none',
-                    background: '#FF6B4A',
+                    border: 'none',
+                    cursor: restarting ? 'wait' : 'pointer',
+                    background: '#10B981',
                     color: 'white',
                     fontSize: 14,
                     fontWeight: 500,
@@ -310,7 +349,25 @@ export function CoachingSession({
                     gap: 6,
                   }}
                 >
-                  <RotateCcw size={14} /> Coach Another
+                  <RotateCcw size={14} /> {restarting ? 'Starting…' : 'Try Again'}
+                </button>
+                <Link
+                  href="/practice"
+                  style={{
+                    padding: '10px 20px',
+                    borderRadius: 8,
+                    textDecoration: 'none',
+                    background: 'white',
+                    color: '#64748B',
+                    fontSize: 14,
+                    fontWeight: 500,
+                    border: '1px solid #E2E8F0',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  Coach Another
                 </Link>
               </div>
             </div>

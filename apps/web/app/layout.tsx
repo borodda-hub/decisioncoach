@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { ClerkProvider } from '@clerk/nextjs';
 import { Nav } from '@/components/Nav';
+import { ConsentModal } from '@/components/ConsentModal';
 import './globals.css';
 
 export const metadata = {
@@ -10,6 +12,7 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
+    <ClerkProvider>
     <html lang="en">
       <head>
         <link
@@ -24,8 +27,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <Nav />
+        <ConsentModal />
         {children}
       </body>
     </html>
+    </ClerkProvider>
   );
 }

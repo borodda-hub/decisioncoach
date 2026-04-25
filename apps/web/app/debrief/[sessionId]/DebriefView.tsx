@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -12,6 +13,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
 import {
   DQ,
   overallScore,
@@ -26,6 +28,7 @@ import { useDebrief } from '@/lib/useDebrief';
 
 interface Props {
   sessionId: string;
+  personaSlug: string;
   personaName: string;
   personaAvatar: string;
   personaBackground: string;
@@ -36,6 +39,7 @@ interface Props {
 
 export function DebriefView({
   sessionId,
+  personaSlug,
   personaName,
   personaAvatar,
   personaBackground,
@@ -43,8 +47,23 @@ export function DebriefView({
   perTurnScores,
   finalScores,
 }: Props) {
+  const router = useRouter();
   const { debrief, loading, error } = useDebrief(sessionId);
   const [openTurn, setOpenTurn] = useState<number>(-1);
+  const [restarting, setRestarting] = useState(false);
+
+  async function tryAgain() {
+    setRestarting(true);
+    try {
+      const data = await apiFetch<{ sessionId: string }>('/api/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ personaSlug, mode: 'PRACTICE' }),
+      });
+      router.push(`/practice/${data.sessionId}`);
+    } catch {
+      setRestarting(false);
+    }
+  }
 
   const avg = finalScores ? overallScore(finalScores) : 0;
 
@@ -498,7 +517,26 @@ export function DebriefView({
               );
             })}
 
-            <div style={{ marginTop: 32, display: 'flex', gap: 12 }}>
+            <div style={{ marginTop: 32, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <button
+                onClick={() => void tryAgain()}
+                disabled={restarting}
+                style={{
+                  padding: '12px 24px',
+                  borderRadius: 10,
+                  border: 'none',
+                  cursor: restarting ? 'wait' : 'pointer',
+                  background: '#10B981',
+                  color: 'white',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <RotateCcw size={14} /> {restarting ? 'Starting…' : 'Try Again'}
+              </button>
               <Link
                 href="/practice"
                 style={{
@@ -514,7 +552,7 @@ export function DebriefView({
                   gap: 6,
                 }}
               >
-                <RotateCcw size={14} /> Coach Another
+                Coach Another
               </Link>
               <a
                 href={`/api/exports/session/${sessionId}`}

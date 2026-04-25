@@ -49,6 +49,7 @@ export default async function DebriefPage({
   return (
     <DebriefView
       sessionId={session.id}
+      personaSlug={session.persona.slug}
       personaName={session.persona.name}
       personaAvatar={session.persona.avatar}
       personaBackground={session.persona.background}

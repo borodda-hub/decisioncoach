@@ -1,15 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@dc/db';
-import {
-  generatePersonaOpener,
-  PROMPT_VERSIONS,
-} from '@dc/ai';
+import { generatePersonaOpener, PROMPT_VERSIONS } from '@dc/ai';
+import { getDbUser } from '@/lib/getDbUser';
 
 const bodySchema = z.object({
-  userId: z.string().min(1),
   personaSlug: z.string().min(1),
-  cohortId: z.string().optional(),
   mode: z.enum(['PRACTICE', 'EXPERT']).default('PRACTICE'),
 });
 
@@ -24,11 +20,16 @@ const PERSONA_OPENERS: Record<string, string> = {
 
 export async function POST(req: Request) {
   try {
-    const parsed = bodySchema.safeParse(await req.json());
+    const [parsed, dbUser] = await Promise.all([
+      req.json().then((b) => bodySchema.safeParse(b)),
+      getDbUser(),
+    ]);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
     }
-    const { userId, personaSlug, cohortId, mode } = parsed.data;
+    const { personaSlug, mode } = parsed.data;
+    const userId = dbUser.id;
+    const cohortId = dbUser.cohortId ?? undefined;
 
     const persona = await prisma.persona.findUnique({ where: { slug: personaSlug } });
     if (!persona || !persona.active) {

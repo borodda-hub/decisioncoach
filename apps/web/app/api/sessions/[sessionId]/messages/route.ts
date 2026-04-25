@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@dc/db';
 import {
   generatePersonaReply,
@@ -34,6 +35,9 @@ export async function POST(
   { params }: { params: { sessionId: string } },
 ) {
   try {
+    const { userId } = auth();
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const parsed = bodySchema.safeParse(await req.json());
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.format() }, { status: 400 });

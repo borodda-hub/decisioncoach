@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@dc/db';
 import { overallScore, type DQScores } from '@dc/shared';
 
@@ -11,6 +12,9 @@ export async function POST(
   { params }: { params: { sessionId: string } },
 ) {
   try {
+    const { userId } = auth();
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const session = await prisma.session.findUnique({
       where: { id: params.sessionId },
       include: {
