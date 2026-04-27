@@ -25,6 +25,7 @@ import { DQRadar } from '@/components/dq/DQRadar';
 import { HBar } from '@/components/dq/HBar';
 import { LoadingDots } from '@/components/chat/Bubble';
 import { useDebrief } from '@/lib/useDebrief';
+import { DiagramGenerateButton } from '@/components/studio/DiagramGenerateButton';
 
 interface Props {
   sessionId: string;
@@ -33,6 +34,7 @@ interface Props {
   personaAvatar: string;
   personaBackground: string;
   coachTurns: Array<{ id: string; content: string; turnNumber: number }>;
+  transcript: string;
   perTurnScores: DQScores[];
   finalScores: DQScores | null;
 }
@@ -44,6 +46,7 @@ export function DebriefView({
   personaAvatar,
   personaBackground,
   coachTurns,
+  transcript,
   perTurnScores,
   finalScores,
 }: Props) {
@@ -518,6 +521,16 @@ export function DebriefView({
             })}
 
             <div style={{ marginTop: 32, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <DiagramGenerateButton
+                description={`${personaName}'s decision: ${personaBackground}`}
+                context={transcript}
+                coachingPerspective="PERSONA"
+                sessionId={sessionId}
+                mode="COACHING_SCENARIO"
+                label="Diagram this decision"
+                subtitle={`Map ${personaName}'s decision as an influence diagram`}
+                variant="primary"
+              />
               <button
                 onClick={() => void tryAgain()}
                 disabled={restarting}

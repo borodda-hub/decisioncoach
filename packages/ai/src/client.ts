@@ -14,21 +14,32 @@ import {
   AIValidationError,
   scoringResponseSchema,
   debriefResponseSchema,
+  critiqueSuggestionsSchema,
   type ScoringResponse,
   type DebriefResponse,
+  type CritiqueSuggestion,
 } from './schemas';
 
 import * as personaV1 from '../prompts/persona.v1';
 import * as scoringV1 from '../prompts/scoring.v1';
 import * as debriefV1 from '../prompts/debrief.v1';
 import * as expertV1 from '../prompts/expert.v1';
+import * as diagramGenerateV1 from '../prompts/diagram-generate.v1';
+import * as diagramCritiqueV1 from '../prompts/diagram-critique.v1';
 
 import type { DQScores } from '@dc/shared';
+import { AIDiagramOutputSchema, type AIDiagramOutput } from '@dc/diagram/src/schema';
 
 // ─── Config ──────────────────────────────────────────────────────────
 
 const MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-5';
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DIAGRAM_GENERATE_MODEL = 'claude-sonnet-4-6';
+const DIAGRAM_CRITIQUE_MODEL = 'claude-sonnet-4-6';
+// Tool-use diagram generation can take 30–60s on Sonnet 4.6 because the
+// structured JSON output runs to ~1500–2000 tokens. Keep the per-call
+// timeout generous and disable SDK-level retries — we have our own retry
+// layer in `callAndParse` / `generateDiagramFromDescription`.
+const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_RETRIES = 1;
 
 export const PROMPT_VERSIONS = {
@@ -36,6 +47,8 @@ export const PROMPT_VERSIONS = {
   scoring: scoringV1.version,
   debrief: debriefV1.version,
   expert: expertV1.version,
+  diagramGenerate: diagramGenerateV1.version,
+  diagramCritique: diagramCritiqueV1.version,
 } as const;
 
 let client: Anthropic | null = null;
@@ -47,7 +60,7 @@ function getClient(): Anthropic {
         'ANTHROPIC_API_KEY is not set. The AI client is server-only — make sure this module is not being bundled into client code.',
       );
     }
-    client = new Anthropic({ apiKey, timeout: DEFAULT_TIMEOUT_MS });
+    client = new Anthropic({ apiKey, timeout: DEFAULT_TIMEOUT_MS, maxRetries: 0 });
   }
   return client;
 }
@@ -211,5 +224,104 @@ export async function generateExpertReply(args: {
   return { text, promptVersion: expertV1.version, modelName: MODEL };
 }
 
+export async function generateDiagramFromDescription(args: {
+  description: string;
+  context?: string;
+  coachingPerspective?: 'PERSONA' | 'USER';
+}): Promise<{ result: AIDiagramOutput; promptVersion: string; modelName: string }> {
+  const system = diagramGenerateV1.buildSystem();
+  const tool = {
+    name: 'create_influence_diagram',
+    description: 'Creates a structured influence diagram from a decision description',
+    input_schema: diagramGenerateV1.toolInputSchema,
+  } as const;
+
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const userContent = attempt === 0
+      ? diagramGenerateV1.buildUserMessage(args)
+      : `${diagramGenerateV1.buildUserMessage(args)}\n\nPrevious attempt had schema validation errors. Please double-check that all edge source/target IDs match node IDs, all required fields are present, and labels are non-empty.`;
+
+    const resp = await getClient().messages.create({
+      model: DIAGRAM_GENERATE_MODEL,
+      max_tokens: 4096,
+      system,
+      tools: [tool],
+      tool_choice: { type: 'tool', name: 'create_influence_diagram' },
+      messages: [{ role: 'user', content: userContent }],
+    });
+
+    const toolUseBlock = resp.content.find((b) => b.type === 'tool_use');
+    if (!toolUseBlock || toolUseBlock.type !== 'tool_use') {
+      lastError = new Error('Model did not call the create_influence_diagram tool');
+      continue;
+    }
+
+    const parsed = AIDiagramOutputSchema.safeParse(toolUseBlock.input);
+    if (!parsed.success) {
+      lastError = new AIValidationError(
+        'Diagram schema validation failed',
+        JSON.stringify(toolUseBlock.input),
+        parsed.error,
+      );
+      continue;
+    }
+
+    return { result: parsed.data, promptVersion: diagramGenerateV1.version, modelName: DIAGRAM_GENERATE_MODEL };
+  }
+
+  throw lastError ?? new Error('generateDiagramFromDescription: unknown error');
+}
+
+// Streaming critique — yields text deltas and a final suggestions array.
+export type CritiqueStreamEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'suggestions'; suggestions: CritiqueSuggestion[] }
+  | { type: 'done'; promptVersion: string; modelName: string };
+
+export async function* streamDiagramCritique(args: {
+  snapshotJson: unknown;
+  title: string;
+  originalPrompt?: string;
+}): AsyncGenerator<CritiqueStreamEvent> {
+  const system = diagramCritiqueV1.buildSystem();
+  const userMessage = diagramCritiqueV1.buildUserMessage(args);
+
+  const stream = getClient().messages.stream({
+    model: DIAGRAM_CRITIQUE_MODEL,
+    max_tokens: 4096,
+    system,
+    tools: [{
+      name: 'provide_suggestions',
+      description: 'Provide 2–5 concrete improvements to the diagram',
+      input_schema: diagramCritiqueV1.toolInputSchema,
+    }],
+    messages: [{ role: 'user', content: userMessage }],
+  });
+
+  for await (const event of stream) {
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+      yield { type: 'text', delta: event.delta.text };
+    }
+  }
+
+  const final = await stream.finalMessage();
+  const toolUseBlock = final.content.find((b) => b.type === 'tool_use');
+  if (toolUseBlock && toolUseBlock.type === 'tool_use') {
+    const parsed = critiqueSuggestionsSchema.safeParse(toolUseBlock.input);
+    if (parsed.success) {
+      yield { type: 'suggestions', suggestions: parsed.data.suggestions };
+    } else {
+      console.warn('[critique] suggestions failed schema:', parsed.error.message);
+      yield { type: 'suggestions', suggestions: [] };
+    }
+  } else {
+    yield { type: 'suggestions', suggestions: [] };
+  }
+
+  yield { type: 'done', promptVersion: diagramCritiqueV1.version, modelName: DIAGRAM_CRITIQUE_MODEL };
+}
+
 export { AIValidationError };
-export type { ScoringResponse, DebriefResponse };
+export type { ScoringResponse, DebriefResponse, AIDiagramOutput, CritiqueSuggestion };

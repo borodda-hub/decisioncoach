@@ -5,6 +5,7 @@ const isProtectedRoute = createRouteMatcher([
   '/coach(.*)',
   '/debrief(.*)',
   '/cohort(.*)',
+  '/studio(.*)',
 ]);
 
 export default clerkMiddleware((auth, req) => {

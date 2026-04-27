@@ -26,6 +26,11 @@ export default async function DebriefPage({
     .filter((m) => m.sender === 'COACH')
     .map((m) => ({ id: m.id, content: m.content, turnNumber: m.turnNumber }));
 
+  // Full transcript (Coach + Persona) for AI context when diagramming the scenario.
+  const transcript = session.messages
+    .map((m) => `${m.sender === 'COACH' ? 'Coach' : session.persona!.name}: ${m.content}`)
+    .join('\n\n');
+
   const perTurnScores: DQScores[] = session.messageScores.map((s) => ({
     frame: s.frameBlended,
     alternatives: s.alternativesBlended,
@@ -54,6 +59,7 @@ export default async function DebriefPage({
       personaAvatar={session.persona.avatar}
       personaBackground={session.persona.background}
       coachTurns={coachTurns}
+      transcript={transcript}
       perTurnScores={perTurnScores}
       finalScores={finalScores}
     />

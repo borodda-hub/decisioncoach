@@ -72,3 +72,8 @@ button {
     display: none !important;
   }
 }
+
+/* Studio: lift edge labels above nodes so connection labels are always legible. */
+.react-flow__edgelabel-renderer > * {
+  z-index: 1000;
+}

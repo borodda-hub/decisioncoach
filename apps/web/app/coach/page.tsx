@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Send, Sparkles } from 'lucide-react';
 import { Bubble, LoadingDots } from '@/components/chat/Bubble';
 import { useExpertCoach } from '@/lib/useExpertCoach';
+import { DiagramGenerateButton } from '@/components/studio/DiagramGenerateButton';
 
 const STARTERS = [
   'Career change',
@@ -62,7 +63,7 @@ export default function CoachPage() {
         >
           <Sparkles size={20} color="white" />
         </div>
-        <div>
+        <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600, fontSize: 15, color: '#0F172A' }}>
             Expert Decision Coach
           </div>
@@ -70,6 +71,24 @@ export default function CoachPage() {
             AI-powered coaching using the Decision Quality framework
           </div>
         </div>
+
+        {messages.filter((m) => m.role === 'user').length >= 2 && (() => {
+          const firstUser = messages.find((m) => m.role === 'user')?.content ?? '';
+          const transcript = messages
+            .map((m) => `${m.role === 'user' ? 'You' : 'Coach'}: ${m.content}`)
+            .join('\n\n');
+          return (
+            <DiagramGenerateButton
+              description={firstUser}
+              context={transcript}
+              coachingPerspective="USER"
+              mode="COACHING_SCENARIO"
+              label="Diagram this decision"
+              subtitle="Open the studio with this conversation pre-mapped"
+              variant="subtle"
+            />
+          );
+        })()}
       </div>
 
       <div style={{ flex: 1, overflow: 'auto', padding: 24 }}>

@@ -1,11 +1,11 @@
-// DecisionCoach data model — Sprint 1
+// DecisionCoach data model
 //
-// Scope:
-//   - users, sessions, messages, message_scores, session_scores, debriefs, personas, cohorts
-// Deferred to Sprint 2:
-//   - organizations, enrollments, scenarios (separate from personas), scenario_versions
-// Deferred to Phase 5:
-//   - human_ratings, exports (audit table), calibration_reports
+// Sprint 1: users, sessions, messages, scores, debriefs, personas, cohorts
+// Sprint 2: Clerk auth, cohort CRUD, join codes
+// Phase 3.5: Decision Map Studio — diagrams, diagram_nodes, diagram_edges,
+//            diagram_versions, diagram_comments, assignments
+// Deferred to Phase 4: organizations, enrollments
+// Deferred to Phase 5: human_ratings, calibration_reports
 
 generator client {
   provider = "prisma-client-js"
@@ -53,24 +53,30 @@ model User {
 
   consentedAt    DateTime?
 
-  sessions       Session[]
-  instructorCohorts Cohort[] @relation("CohortInstructor")
-  cohort         Cohort?    @relation("CohortLearners", fields: [cohortId], references: [id])
-  cohortId       String?
+  sessions            Session[]
+  instructorCohorts   Cohort[]         @relation("CohortInstructor")
+  cohort              Cohort?          @relation("CohortLearners", fields: [cohortId], references: [id])
+  cohortId            String?
+  diagrams            Diagram[]        @relation("DiagramCreator")
+  diagramVersions     DiagramVersion[]
+  diagramComments     DiagramComment[]
+  assignments         Assignment[]     @relation("AssignmentCreator")
 
   @@index([cohortId])
   @@map("users")
 }
 
 model Cohort {
-  id           String    @id @default(cuid())
+  id           String       @id @default(cuid())
   name         String
-  joinCode     String    @unique
-  instructor   User      @relation("CohortInstructor", fields: [instructorId], references: [id])
+  joinCode     String       @unique
+  instructor   User         @relation("CohortInstructor", fields: [instructorId], references: [id])
   instructorId String
-  learners     User[]    @relation("CohortLearners")
+  learners     User[]       @relation("CohortLearners")
   sessions     Session[]
-  createdAt    DateTime  @default(now())
+  diagrams     Diagram[]
+  assignments  Assignment[]
+  createdAt    DateTime     @default(now())
   archivedAt   DateTime?
 
   @@index([instructorId])
@@ -124,6 +130,7 @@ model Session {
   messageScores         MessageScore[]
   sessionScore          SessionScore?
   debrief               Debrief?
+  diagram               Diagram?       // 1:1 if COACHING_SCENARIO diagram was created
 
   @@index([userId])
   @@index([cohortId])
@@ -217,4 +224,160 @@ model Debrief {
   createdAt            DateTime @default(now())
 
   @@map("debriefs")
+}
+
+// ─── Decision Map Studio ─────────────────────────────────────────────
+
+enum DiagramMode {
+  PERSONAL          // Map My Decision (standalone)
+  COACHING_SCENARIO // generated from a coaching session or debrief
+  ASSIGNMENT        // instructor-assigned
+  TEAM              // enterprise team decision
+}
+
+enum NodeKind {
+  DECISION
+  UNCERTAINTY
+  VALUE
+  INFORMATION
+  OUTCOME
+  STAKEHOLDER
+  ASSUMPTION
+  COMMITMENT
+}
+
+enum EdgeKind {
+  INFLUENCE
+  INFORMATION
+  VALUE
+  DEPENDENCY
+}
+
+model Diagram {
+  id           String      @id @default(cuid())
+  title        String
+  description  String?     @db.Text
+  mode         DiagramMode @default(PERSONAL)
+
+  createdBy    User        @relation("DiagramCreator", fields: [createdById], references: [id])
+  createdById  String
+
+  session      Session?    @relation(fields: [sessionId], references: [id])
+  sessionId    String?     @unique
+  cohort       Cohort?     @relation(fields: [cohortId], references: [id])
+  cohortId     String?
+  assignment   Assignment? @relation(fields: [assignmentId], references: [id])
+  assignmentId String?
+
+  // Canvas state — snapshot for fast load, normalized rows for analytics
+  snapshotJson Json
+  layoutJson   Json
+
+  // DQ score cache — recomputed on every save
+  dqScores     Json
+
+  nodes        DiagramNode[]
+  edges        DiagramEdge[]
+  versions     DiagramVersion[]
+  comments     DiagramComment[]
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  deletedAt    DateTime?
+
+  @@index([createdById])
+  @@index([cohortId])
+  @@index([assignmentId])
+  @@map("diagrams")
+}
+
+model DiagramNode {
+  id          String    @id @default(cuid())
+  diagram     Diagram   @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  diagramId   String
+  kind        NodeKind
+  label       String
+  description String?   @db.Text
+  dqTags      String[]
+  confidence  Float?
+  data        Json      @default("{}")
+
+  outgoing    DiagramEdge[] @relation("EdgeSource")
+  incoming    DiagramEdge[] @relation("EdgeTarget")
+
+  createdAt   DateTime  @default(now())
+
+  @@index([diagramId, kind])
+  @@map("diagram_nodes")
+}
+
+model DiagramEdge {
+  id        String   @id @default(cuid())
+  diagram   Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  diagramId String
+  kind      EdgeKind
+  source    DiagramNode @relation("EdgeSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  sourceId  String
+  target    DiagramNode @relation("EdgeTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  targetId  String
+  label     String?
+  rationale String?  @db.Text
+
+  createdAt DateTime @default(now())
+
+  @@index([diagramId])
+  @@index([sourceId])
+  @@index([targetId])
+  @@map("diagram_edges")
+}
+
+model DiagramVersion {
+  id            String   @id @default(cuid())
+  diagram       Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  diagramId     String
+  versionNumber Int
+  snapshotJson  Json
+  dqScores      Json
+  authoredBy    User     @relation(fields: [authoredById], references: [id])
+  authoredById  String
+  changeSummary String?  @db.Text
+  promptVersion String?
+
+  createdAt     DateTime @default(now())
+
+  @@unique([diagramId, versionNumber])
+  @@index([diagramId])
+  @@map("diagram_versions")
+}
+
+model DiagramComment {
+  id         String   @id @default(cuid())
+  diagram    Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  diagramId  String
+  nodeId     String?
+  author     User     @relation(fields: [authorId], references: [id])
+  authorId   String
+  body       String   @db.Text
+  resolvedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([diagramId])
+  @@map("diagram_comments")
+}
+
+model Assignment {
+  id          String    @id @default(cuid())
+  cohort      Cohort    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId    String
+  title       String
+  prompt      String    @db.Text
+  rubricJson  Json
+  dueAt       DateTime?
+  createdBy   User      @relation("AssignmentCreator", fields: [createdById], references: [id])
+  createdById String
+  diagrams    Diagram[]
+  createdAt   DateTime  @default(now())
+
+  @@index([cohortId])
+  @@map("assignments")
 }

@@ -1,0 +1,15 @@
+{
+  "name": "@dc/diagram",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "dependencies": {
+    "@dagrejs/dagre": "^3.0.0",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/dagre": "^0.7.54",
+    "typescript": "^5.3.0"
+  }
+}

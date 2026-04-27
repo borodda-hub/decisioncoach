@@ -50,6 +50,55 @@ export const debriefResponseSchema = z.object({
 });
 export type DebriefResponse = z.infer<typeof debriefResponseSchema>;
 
+// Critique suggestion shapes — what the provide_suggestions tool returns.
+const dqDimension = z.enum(['frame', 'alternatives', 'information', 'values', 'reasoning', 'commitment']);
+const nodeKind = z.enum([
+  'DECISION', 'UNCERTAINTY', 'VALUE', 'INFORMATION',
+  'OUTCOME', 'STAKEHOLDER', 'ASSUMPTION', 'COMMITMENT',
+]);
+const edgeKind = z.enum(['INFLUENCE', 'INFORMATION', 'VALUE', 'DEPENDENCY']);
+
+export const critiqueSuggestionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('add_node'),
+    rationale: z.string().min(1),
+    node: z.object({
+      id: z.string().min(1),
+      type: nodeKind,
+      label: z.string().min(1).max(200),
+      description: z.string().max(1000).optional(),
+      dqTags: z.array(dqDimension),
+    }),
+  }),
+  z.object({
+    type: z.literal('add_edge'),
+    rationale: z.string().min(1),
+    edge: z.object({
+      id: z.string().min(1),
+      source: z.string().min(1),
+      target: z.string().min(1),
+      type: edgeKind,
+      label: z.string().max(200).optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal('update_node'),
+    rationale: z.string().min(1),
+    targetNodeId: z.string().min(1),
+    patch: z.object({
+      label: z.string().max(200).optional(),
+      description: z.string().max(1000).optional(),
+      dqTags: z.array(dqDimension).optional(),
+    }),
+  }),
+]);
+export type CritiqueSuggestion = z.infer<typeof critiqueSuggestionSchema>;
+
+export const critiqueSuggestionsSchema = z.object({
+  suggestions: z.array(critiqueSuggestionSchema).min(0).max(10),
+});
+export type CritiqueSuggestions = z.infer<typeof critiqueSuggestionsSchema>;
+
 export class AIValidationError extends Error {
   constructor(
     message: string,

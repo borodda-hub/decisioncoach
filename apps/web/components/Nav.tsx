@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { BookOpen, Compass, Menu, Sparkles, Target, TrendingUp, Users, X } from 'lucide-react';
+import { BookOpen, Compass, Menu, Network, Sparkles, Target, TrendingUp, Users, X } from 'lucide-react';
 import { SignInButton, UserButton, useAuth } from '@clerk/nextjs';
 
 interface NavItem {
@@ -25,6 +25,12 @@ const items: NavItem[] = [
     href: '/coach',
     icon: <Sparkles size={16} />,
     match: (p) => p.startsWith('/coach'),
+  },
+  {
+    label: 'Studio',
+    href: '/studio',
+    icon: <Network size={16} />,
+    match: (p) => p.startsWith('/studio'),
   },
   {
     label: 'Cohort',
